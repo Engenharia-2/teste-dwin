@@ -1,0 +1,19 @@
+{
+  "name": "teste-dwin",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node src/main.js",
+    "demo": "node src/main.js --mock",
+    "test": "node --test test/*.test.js",
+    "decode-qr": "node scripts/decode-qr.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.2.1",
+    "serialport": "^13.0.0"
+  }
+}

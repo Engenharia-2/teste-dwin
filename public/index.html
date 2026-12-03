@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+
+    <title>DWIN - Comunicação</title>
+
+    <style>
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #111820;
+            color: white;
+
+            display: flex;
+            justify-content: center;
+            align-items: center;
+
+            height: 100vh;
+            margin: 0;
+        }
+
+        .painel {
+            width: 400px;
+            padding: 40px;
+
+            background: #19232d;
+
+            border-radius: 12px;
+
+            text-align: center;
+        }
+
+        .valor {
+            font-size: 70px;
+            margin-top: 30px;
+        }
+
+        .status {
+            margin-top: 20px;
+            font-size: 14px;
+        }
+
+    </style>
+</head>
+
+<body>
+
+    <div class="painel">
+
+        <h2>Comunicação DWIN</h2>
+
+        <p>Valor recebido da tela</p>
+
+        <div
+            class="valor"
+            id="valor"
+        >
+            0
+        </div>
+
+        <div class="status">
+            VP 0x5000
+        </div>
+
+    </div>
+
+
+    <script>
+
+        async function atualizar() {
+
+            try {
+
+                const resposta =
+                    await fetch('/valor');
+
+                const dados =
+                    await resposta.json();
+
+                document.getElementById('valor')
+                    .textContent = dados.valor;
+
+            }
+            catch (erro) {
+
+                console.error(erro);
+
+            }
+        }
+
+
+        setInterval(atualizar, 200);
+
+        atualizar();
+
+    </script>
+
+</body>
+
+</html>

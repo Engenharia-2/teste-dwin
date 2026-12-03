@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Megohmetro 10 kV — Simulador</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background:#00152f; color:#edf6ff; }
+  body { margin:0; padding:clamp(20px,5vw,64px); }
+  main { max-width:900px; margin:auto; }
+  .eyebrow { color:#68c9ff; letter-spacing:.13em; font-size:12px; text-transform:uppercase; }
+  h1 { font-size:clamp(28px,5vw,44px); margin:12px 0; }
+  p { color:#aec5dc; line-height:1.6; }
+  .grid { display:grid; grid-template-columns:1.4fr 1fr; gap:20px; margin:32px 0 24px; }
+  .inputs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin-bottom:24px; }
+  .inputs article { padding:22px; } .inputs output { font-size:26px; overflow-wrap:anywhere; }
+  .field-error { color:#ffbab4; min-height:1.5em; }
+  #reception-error { color:#ffbab4; } #rx { overflow-wrap:anywhere; color:#aec5dc; }
+  details { margin-top:24px; } summary { cursor:pointer; } #test-config { margin-top:16px; }
+  article, .controls { border:1px solid #255685; background:#001d4d; border-radius:18px; padding:28px; }
+  h2 { font-size:14px; font-weight:500; color:#aec5dc; margin:0 0 18px; }
+  output { display:block; font-size:clamp(25px,4vw,38px); font-weight:600; font-variant-numeric:tabular-nums; }
+  .controls p { margin-top:0; }
+  button { border:0; border-radius:10px; padding:15px 28px; margin:0 12px 8px 0; font:600 16px system-ui; cursor:pointer; }
+  #start { background:#5bd9bc; color:#002b31; } #stop { background:#ffd0cc; color:#521f23; }
+  button:disabled { opacity:.45; cursor:not-allowed; } button:focus-visible { outline:3px solid white; outline-offset:4px; }
+  #connection { padding:16px 0; } #error { color:#ffbab4; overflow-wrap:anywhere; }
+  small { display:block; color:#aec5dc; margin-top:12px; }
+  .measurement-panel { margin-bottom:24px; }
+  .measurement-panel .inputs { margin:24px 0 0; }
+  progress { width:100%; height:22px; accent-color:#5bd9bc; margin-top:18px; }
+  select, input { font:inherit; padding:10px; border:1px solid #537699; border-radius:8px; background:#00152f; color:white; max-width:100%; }
+  label { display:block; margin:12px 0; } canvas { width:100%; height:170px; display:block; }
+  .graph { margin-top:20px; } .results { margin:20px 0; }
+  @media(max-width:650px) { .grid, .inputs { grid-template-columns:1fr; } }
+</style>
+<main>
+  <div class="eyebrow">Bancada de desenvolvimento · Simulação demonstrativa</div>
+  <h1>Megohmetro 10 kV</h1>
+  <p>Digite e confirme os parâmetros na DWIN. Os valores recebidos aparecem abaixo e retornam à tela com a unidade.</p>
+  <section class="controls">
+    <h2>Cenário do isolamento genérico</h2>
+    <label>Cenário <select id="scenario"><option value="healthy">Saudável</option><option value="failed">Falha de isolamento / fuga elevada</option></select></label>
+    <small id="qualification"></small>
+    <small>Limite de corrente: 1000 uA (1 mA). Capacitância fixa: 0,01 uF. Temperatura somente para registro. Tempo real, sem aceleração.</small>
+    <form id="demo-config" hidden>
+      <h2>Entradas de demonstração sem serial</h2>
+      <label>Tensão V <input name="voltage" type="number" min="500" max="10000" step="1" value="5000" required></label>
+      <label>Tempo s <input name="duration" type="number" min="5" max="600" step="1" value="10" required></label>
+      <label>Temperatura C <input name="temperature" type="number" step="0.01" value="25" required></label>
+      <label>Modo <select name="mode"><option value="constant">Constante</option><option value="ramp">Rampa</option><option value="steps">Degraus</option></select></label>
+      <label><input name="darPi" type="checkbox"> DAR/PI (exige 600 s)</label>
+      <label><input name="dd" type="checkbox"> DD demonstrativo em 3 s de descarga</label>
+      <button type="submit">Aplicar entradas</button>
+    </form>
+  </section>
+  <div class="grid">
+    <article><h2>Status do ensaio</h2><output id="status" aria-live="polite">Conectando…</output></article>
+    <article><h2>Horário do controlador</h2><output id="clock">--:--</output><small id="timezone"></small></article>
+  </div>
+  <section class="inputs" aria-label="Configurações recebidas da DWIN">
+    <article><h2>Tensão · V</h2><output id="voltage">—</output><small id="voltage-raw">Aguardando entrada</small><small class="field-error" id="voltage-error"></small></article>
+    <article><h2>Tempo · segundos</h2><output id="duration">—</output><small id="duration-raw">Aguardando entrada</small><small class="field-error" id="duration-error"></small></article>
+    <article><h2>Temperatura · C</h2><output id="temperature">—</output><small id="temperature-raw">Aguardando entrada</small><small class="field-error" id="temperature-error"></small></article>
+  </section>
+  <section class="controls measurement-panel" aria-label="Medições simuladas">
+    <h2>Resistência simulada</h2><output id="measurement-resistance">-- MOhm</output>
+    <progress id="resistance-bar" max="100" value="0" aria-label="Resistência na escala de 0 a 1000 MOhm"></progress>
+    <small id="resistance-scale">Escala da barra: 0 a 1000 MOhm</small>
+    <div class="inputs">
+      <article><h2>Tensão aplicada</h2><output id="measurement-voltage">0 V</output></article>
+      <article><h2>Tempo restante</h2><output id="measurement-time">0 s</output></article>
+      <article><h2>Corrente</h2><output id="measurement-current">0 uA</output></article>
+    </div>
+    <small id="residual"></small>
+    <small>Após concluir a descarga, os campos reapresentam a última leitura do ensaio. O residual atual fica indicado separadamente.</small>
+    <small id="end-reason" aria-live="polite"></small>
+  </section>
+  <section class="controls" aria-label="Botões do equipamento">
+    <h2>Comandos do equipamento</h2>
+    <p>Estes botões representam os botões físicos de iniciar e parar.</p>
+    <button id="start" disabled>Start · Iniciar</button><button id="stop" disabled>Stop · Parar</button><button id="save">Salvar · confirmar</button>
+    <small id="readiness">Confirme os três campos na DWIN para liberar Start.</small>
+    <small>Stop inicia descarga de 3 s. Parâmetros, modo e cenário ficam bloqueados até a descarga terminar.</small>
+    <small id="test-config"></small>
+    <small id="saved-at" aria-live="polite"></small>
+  </section>
+  <section class="controls" style="margin-top:24px" aria-label="Seleções recebidas da DWIN">
+    <h2>Seleções na tela DWIN</h2>
+    <p id="mode-selected">Modo selecionado: Constante</p>
+    <small id="mode-receipt">Nenhum toque de modo recebido.</small>
+    <small>Modo bloqueado durante o ensaio. Constante/Rampa: subida de 5 s + manutenção; Degraus: três patamares iguais no tempo total informado.</small>
+    <p id="selections">DAR/PI: desmarcado · DD: desmarcado</p>
+    <small id="results-visibility">Resultados DAR, PI, DD e CAP ocultos.</small>
+    <small id="button-receipt">Nenhum toque recebido.</small>
+  </section>
+  <section class="controls results" aria-label="Resultados diagnósticos">
+    <h2>Resultados diagnósticos</h2>
+    <div id="results-values"></div>
+    <small>DAR = R60/R30 · PI = R600/R60. Em Degraus, as razões entre tensões diferentes são apenas ilustrativas.</small>
+    <small>DD demonstrativo: carga adicional de 5 s e avaliação aos 3 s de descarga. Não equivale ao ensaio padronizado de DD aos 60 s.</small>
+  </section>
+  <section class="controls" aria-label="Gráfico do último ensaio">
+    <h2>Histórico completo do último ensaio</h2>
+    <p>Resistência, tensão e corrente em eixos separados. Tempo em segundos desde Start; corrente negativa representa descarga.</p>
+    <div class="graph">Resistência · MOhm<canvas id="graph-r" width="840" height="170"></canvas></div>
+    <div class="graph">Tensão · V<canvas id="graph-v" width="840" height="170"></canvas></div>
+    <div class="graph">Corrente · uA<canvas id="graph-i" width="840" height="170"></canvas></div>
+    <small id="history-size">Nenhuma amostra.</small>
+  </section>
+  <div id="connection" role="status"></div><div id="error" role="alert"></div>
+  <div id="reception-error" role="alert"></div>
+  <details><summary>Diagnóstico de comunicação</summary><p id="input-receipt">Nenhuma entrada recebida.</p><p id="navigation-receipt">Nenhum pedido de navegação recebido.</p><small>Resumo solicitado para o gráfico</small><pre id="graph-summary" style="white-space:pre-wrap">—</pre><p id="qr-receipt">Nenhum QR solicitado.</p><small>Parte MG2 compactada; reúna todas as partes no decodificador para recuperar as leituras.</small><code id="qr-payload">—</code><small>Último frame recebido</small><code id="rx">—</code></details>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  let busy = false;
+  let latest = null;
+  let requestId = 0;
+  function render(state) {
+    latest = state;
+    $('status').textContent = state.status;
+    $('clock').textContent = state.clock;
+    $('timezone').textContent = state.timeZone;
+    $('scenario').value = state.scenario;
+    $('scenario').disabled = state.locked;
+    $('qualification').textContent = state.qualification;
+    $('demo-config').hidden = state.connection.mode !== 'demo';
+    for (const control of $('demo-config').elements) control.disabled = state.locked;
+    $('residual').textContent = `Residual atual: ${state.residual.voltageV.toFixed(2)} V · ${state.residual.currentUA.toFixed(2)} uA`;
+    $('saved-at').textContent = state.savedAt ? `Salvamento demonstrativo confirmado às ${new Date(state.savedAt).toLocaleTimeString('pt-BR')}. Nenhum arquivo gerado.` : '';
+    $('results-values').textContent = state.selections.darPi || state.selections.dd
+      ? `DAR: ${state.resultText.dar} · PI: ${state.resultText.pi} · DD demo: ${state.resultText.dd} · CAP: ${state.resultText.cap}`
+      : 'Resultados ocultos: nenhum botão ativo.';
+    $('mode-selected').textContent = `Modo selecionado: ${state.mode.label}`;
+    const modeEvent = state.reception?.lastMode;
+    $('mode-receipt').textContent = modeEvent
+      ? `Último toque de modo: ${state.mode.label} · ${modeEvent.returned ? 'seleção enviada à serial' : 'falha ao enviar seleção'}`
+      : 'Nenhum toque de modo recebido. Constante é o padrão inicial do controlador.';
+    $('selections').textContent = `DAR/PI: ${state.selections.darPi ? 'marcado' : 'desmarcado'} · DD: ${state.selections.dd ? 'marcado' : 'desmarcado'}`;
+    $('results-visibility').textContent = `Resultados DAR, PI, DD e CAP: ${state.selections.darPi || state.selections.dd ? 'exibição comandada' : 'ocultação comandada'}.`;
+    const button = state.reception?.lastButton;
+    $('button-receipt').textContent = button
+      ? `Último toque: ${button.name === 'darPi' ? 'DAR/PI' : 'DD'} · ${button.selected ? 'marcado' : 'desmarcado'} · ${button.returned ? 'resposta enviada à serial' : 'falha ao enviar resposta'}`
+      : 'Nenhum toque recebido.';
+    const measurement = state.measurementText;
+    $('measurement-resistance').textContent = measurement.resistance;
+    $('measurement-voltage').textContent = measurement.testVoltage;
+    $('measurement-time').textContent = measurement.remainingTime;
+    $('measurement-current').textContent = measurement.current;
+    $('resistance-bar').value = state.measurements.resistancePercent;
+    $('resistance-scale').textContent = `${state.measurements.resistancePercent}% da escala de resistência · 0 a 1000 MOhm`;
+    $('end-reason').textContent = state.communicationError || ({completed:'Aplicação concluída.',stopped:'Cancelado pelo operador.',overcurrent:'Limite de corrente atingido: reprovado.',serialLost:'Ensaio interrompido por perda de comunicação.'}[state.endReason] || '');
+    for (const name of ['voltage', 'duration', 'temperature']) {
+      const input = state.inputs[name];
+      $(name).textContent = input.text || '—';
+      $(name + '-raw').textContent = input.receivedAt ? `Digitado: ${input.raw || '(vazio)'}` : 'Aguardando entrada';
+      $(name + '-error').textContent = input.error || '';
+    }
+    $('readiness').textContent = state.startBlock || 'Configurações válidas. Pronto para iniciar.';
+    const config = state.testConfiguration;
+    const modeLabels = { constant: 'Constante', ramp: 'Rampa', steps: 'Degraus' };
+    $('test-config').textContent = config ? `Configuração do último início: ${modeLabels[config.mode]} · ${config.voltage} V · ${config.duration} s · ${config.temperature} C` : '';
+    const c = state.connection;
+    $('connection').textContent = c.mode === 'demo'
+      ? 'Demonstração — sem conexão com a DWIN.'
+      : c.connected ? `Serial aberta · ${c.path} · 115200 baud. A exibição na DWIN deve ser conferida na tela.`
+      : `Serial desconectada · ${c.path}. Os comandos alteram somente o estado do simulador.`;
+    $('error').textContent = c.error || '';
+    $('reception-error').textContent = state.reception?.error || '';
+    $('rx').textContent = c.lastRx || '—';
+    const navigation = state.reception?.lastNavigation;
+    $('navigation-receipt').textContent = navigation
+      ? `Navegação: página ${navigation.page.toString().padStart(2,'0')} · ${navigation.returned ? 'comandos enviados; conferir na DWIN' : 'envio pendente ou falhou'}` +
+        (navigation.points === undefined ? '.' : ` · ${navigation.points} pontos de resistência`) +
+        (navigation.startSeconds == null ? '' : ` · intervalo ${navigation.startSeconds} a ${navigation.endSeconds} s.`)
+      : 'Nenhum pedido de navegação recebido.';
+    const qr = state.reception?.qr;
+    $('graph-summary').textContent = navigation?.summary || '—';
+    $('qr-receipt').textContent = qr
+      ? `QR ${qr.format}: ${qr.position} · ${qr.bytes} bytes nesta parte · ${qr.pointCount} pontos selecionados de ${qr.sourceCount} registros · ${qr.compressedBytes} bytes comprimidos no total · ${qr.returned ? 'enviado; conferir leitura na DWIN' : 'envio pendente ou falhou'}.`
+      : 'Nenhum QR solicitado.';
+    $('qr-payload').textContent = qr?.payload || '—';
+    const received = state.reception?.lastInput;
+    $('input-receipt').textContent = received
+      ? `Entrada em 0x${received.vp.toString(16).toUpperCase()}: ${received.returned ? 'resposta enviada à serial; conferir exibição na DWIN' : 'sem resposta enviada'}.`
+      : 'Nenhuma entrada recebida. Confirme um valor no teclado da DWIN.';
+  }
+  async function request(action) {
+    const id = ++requestId;
+    const response = await fetch(action ? `/api/${action}` : '/api/state', { method:action ? 'POST' : 'GET', cache:'no-store' });
+    const state = await response.json();
+    if (id !== requestId) return;
+    render(state);
+    if (!response.ok) throw new Error(state.error || 'Falha ao comunicar com o simulador');
+  }
+  function buttons(disabled) {
+    $('start').disabled = disabled || !latest?.ready;
+    $('stop').disabled = disabled || !latest?.active || latest?.phase === 'discharging';
+    $('save').disabled = disabled;
+    $('start').title = disabled ? 'Comando temporariamente indisponível; verifique a conexão com o servidor.'
+      : latest?.startBlock || 'Iniciar ensaio';
+    $('stop').title = disabled ? 'Comando temporariamente indisponível; verifique a conexão com o servidor.'
+      : latest?.phase === 'discharging' ? 'A descarga já está em andamento.'
+      : !latest?.active ? 'Nenhum ensaio em execução para interromper.' : 'Interromper aplicação e iniciar descarga';
+  }
+  for (const action of ['start','stop','save']) $(action).onclick = async () => {
+    busy = true; buttons(true);
+    try { await request(action); }
+    catch(error) { $('error').textContent = error.message; }
+    finally { busy = false; buttons(false); }
+  };
+  async function postData(path, body) {
+    busy = true; buttons(true);
+    try {
+      const response = await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const state = await response.json();
+      if (state.status) render(state);
+      if (!response.ok) throw new Error(state.error);
+    } catch(error) { $('error').textContent = error.message; }
+    finally { busy=false; buttons(false); }
+  }
+  $('scenario').onchange = () => postData('/api/scenario',{scenario:$('scenario').value});
+  $('demo-config').onsubmit = event => {
+    event.preventDefault(); const form = event.target;
+    postData('/api/demo',Object.fromEntries(['voltage','duration','temperature','mode'].map(key=>[key,form.elements[key].value]).concat([['darPi',form.elements.darPi.checked],['dd',form.elements.dd.checked]])));
+  };
+  function drawGraph(id, rows, key, color) {
+    const canvas=$(id),ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+    ctx.clearRect(0,0,w,h);ctx.fillStyle='#aec5dc';ctx.font='12px sans-serif';
+    const values=rows.map(row=>row[key]).filter(Number.isFinite);
+    if(!values.length){ctx.fillText('Aguardando ensaio',50,70);return;}
+    const low=Math.min(0,...values),high=Math.max(1,...values),last=Math.max(1,rows.at(-1).seconds);
+    const x=t=>55+t/last*(w-75),y=v=>h-28-(v-low)/(high-low)*(h-48);
+    ctx.strokeStyle='#315173';ctx.beginPath();ctx.moveTo(55,12);ctx.lineTo(55,h-28);ctx.lineTo(w-20,h-28);ctx.stroke();
+    ctx.fillText(high.toFixed(2),2,20);ctx.fillText(low.toFixed(2),2,h-28);ctx.fillText('0 s',55,h-7);ctx.fillText(last.toFixed(1)+' s',w-65,h-7);
+    ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();let started=false;
+    for(const row of rows){const value=row[key];if(!Number.isFinite(value)){started=false;continue;}if(started)ctx.lineTo(x(row.seconds),y(value));else ctx.moveTo(x(row.seconds),y(value));started=true;}ctx.stroke();
+  }
+  async function graphPoll() {
+    try {
+      const response=await fetch('/api/history',{cache:'no-store'});if(!response.ok)throw Error();
+      const {samples}=await response.json();
+      drawGraph('graph-r',samples,'resistanceMOhm','#5bd9bc');drawGraph('graph-v',samples,'voltageV','#68c9ff');drawGraph('graph-i',samples,'currentUA','#ffc870');
+      $('history-size').textContent=`${samples.length} amostras em memória. Novo Start substitui o histórico; Salvar apenas confirma visualmente.`;
+    } catch { $('history-size').textContent='Histórico temporariamente indisponível.'; }
+    setTimeout(graphPoll,1000);
+  }
+  graphPoll();
+  async function poll() {
+    if (!busy) {
+      busy = true;
+      try { await request(); buttons(false); }
+      catch { $('error').textContent = 'Servidor indisponível. Verifique se o simulador está em execução.'; buttons(true); }
+      finally { busy = false; }
+    }
+    setTimeout(poll, 250);
+  }
+  poll();
+</script>
+</html>
